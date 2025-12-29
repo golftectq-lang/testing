@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Realistic Roleplay Bot (Rise 360)</title>
+  <style>
+    :root{--b:#e5e7eb;--t:#111827;--m:#6b7280;--bg:#fff;--soft:#f9fafb;}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--soft);color:var(--t);}
+    .wrap{max-width:1100px;margin:0 auto;padding:16px;}
+    .card{background:var(--bg);border:1px solid var(--b);border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.04);}
+    header{padding:14px 16px 10px;border-bottom:1px solid var(--b);}
+    header h1{margin:0;font-size:16px;}
+    header p{margin:6px 0 0;color:var(--m);font-size:13px;}
+
+    .grid{display:grid;grid-template-columns:1.3fr .7fr;gap:12px;padding:14px;}
+    @media (max-width:900px){.grid{grid-template-columns:1fr;}}
+    .panel{border:1px solid var(--b);border-radius:12px;background:#fff;overflow:hidden;}
+    .panel h2{margin:0;padding:12px;font-size:14px;border-bottom:1px solid var(--b);}
+    .chat{height:520px;overflow:auto;padding:12px;background:#fcfcfd;}
+    .msg{display:flex;gap:10px;margin:10px 0;align-items:flex-start;}
+    .avatar{width:28px;height:28px;border-radius:999px;border:1px solid var(--b);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;flex:0 0 auto;background:#fff;}
+    .bubble{border:1px solid var(--b);border-radius:12px;padding:10px;font-size:14px;line-height:1.35;background:#fff;max-width:92%;white-space:pre-wrap;}
+    .coach .avatar{background:#eef2ff;}
+    .golfer .avatar{background:#ecfeff;}
+    .coach .bubble{background:#f8fafc;}
+
+    .content{padding:12px;}
+    .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+    select,input{border:1px solid var(--b);border-radius:10px;padding:10px;font-size:13px;background:#fff;}
+    input{flex:1;min-width:260px;}
+    button{border:1px solid var(--b);background:#fff;border-radius:10px;padding:10px;font-size:13px;cursor:pointer;}
+    button:hover{background:#f9fafb;}
+    button.primary{background:#111827;color:#fff;border-color:#111827;}
+    button.primary:hover{background:#0b1220;}
+    .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--b);border-radius:999px;font-size:12px;color:var(--m);background:#fff;}
+    .muted{color:var(--m);font-size:12px;line-height:1.45;}
+    .divider{height:1px;background:var(--b);margin:12px 0;}
+    .opt{display:block;width:100%;text-align:left;border-radius:12px;padding:10px;margin:8px 0;}
+    .opt small{display:block;color:var(--m);margin-top:4px;font-size:12px;}
+    .kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;background:#f3f4f6;border:1px solid var(--b);padding:2px 6px;border-radius:8px;}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <header>
+      <h1>Realistic Roleplay (Coach vs Golfer)</h1>
+      <p>Pick a scenario, then either click a response option or type your own. The golfer reacts differently based on your approach.</p>
+    </header>
+
+    <div class="grid">
+      <section class="panel">
+        <h2>Conversation</h2>
+        <div id="chat" class="chat" aria-live="polite"></div>
+
+        <div class="content">
+          <div class="row">
+            <span class="pill">Scenario: <span id="scenarioName">Cost</span></span>
+            <span class="pill">Turn: <span id="turn">0</span></span>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="row">
+            <label class="muted" for="scenario">Scenario</label>
+            <select id="scenario">
+              <option value="cost">Cost (“too expensive”)</option>
+              <option value="time">Time (“I don’t have time”)</option>
+              <option value="think">Think about it</option>
+              <option value="spouse">Spouse/partner</option>
+              <option value="past">Bad past lessons</option>
+              <option value="compare">Comparison shopping</option>
+            </select>
+            <button class="primary" id="startBtn">Start / Restart</button>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="muted">Type your reply (coach). Press <span class="kbd">Enter</span> to send.</div>
+          <div class="row" style="margin-top:6px;">
+            <input id="coachInput" type="text" placeholder="Type your response..." />
+            <button class="primary" id="sendBtn">Send</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <h2>Coach Options</h2>
+        <div class="content">
+          <div class="muted">Click an option (recommended), or type your own response.</div>
+          <div id="options"></div>
+          <div class="divider"></div>
+          <div class="muted">
+            <b>Coach flow that feels real:</b><br/>
+            1) Acknowledge → 2) Clarify → 3) Address → 4) Close → 5) Pause
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<script>
+  // -----------------------------
+  // Helpers
+  // -----------------------------
+  const $ = (id) => document.getElementById(id);
+  const lower = (s) => (s || "").toLowerCase();
+  const rand = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const pickNoRepeat = (arr, used) => {
+    const choices = arr.filter(x => !used.has(x));
+    const chosen = rand(choices.length ? choices : arr);
+    used.add(chosen);
+    return chosen;
+  };
+
+  function addMsg(role, text){
+    const row = document.createElement("div");
+    row.className = `msg ${role}`;
+    const avatar = document.createElement("div");
+    avatar.className = "avatar";
+    avatar.textContent = role === "coach" ? "C" : "G";
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.textContent = text;
+    row.appendChild(avatar);
+    row.appendChild(bubble);
+    $("chat").appendChild(row);
+    $("chat").scrollTop = $("chat").scrollHeight;
+  }
+
+  // -----------------------------
+  // State
+  // -----------------------------
+  function newState(){
+    return {
+      turn: 0,
+      step: 0,                // which options set we are on
+      resistance: 70,         // down = more open
+      usedReplies: new Set(),
+      lastCoachStyle: "",     // clarify / empathize / defend / close / random
+      facts: { totalMonthly: null, mainConcern: null }
+    };
+  }
+
+  let scenarioKey = "cost";
+  let st = newState();
+
+  // -----------------------------
+  // Coach style detection (simple)
+  // -----------------------------
+  function detectStyle(text){
+    const t = lower(text);
+    if (/\?/.test(text) && /total|monthly|schedule|what specifically|what would it take|what part/i.test(t)) return "clarify";
+    if (/totally fair|makes sense|i hear you|i get it|appreciate/i.test(t)) return "empathize";
+    if (/because|here’s why|let me explain|actually/i.test(t) && !/\?/.test(text)) return "defend";
+    if (/does it make sense|ready to|should we|let’s|get started|start today/i.test(t)) return "close";
+    return "neutral";
+  }
+
+  // -----------------------------
+  // Golfer response engine
+  // Less repetitive: pools + state + branching
+  // -----------------------------
+  function golferReply(sKey, coachText, st){
+    const t = lower(coachText);
+    const style = st.lastCoachStyle;
+
+    // Resistance adjustments
+    if (style === "empathize") st.resistance -= 8;
+    if (style === "clarify") st.resistance -= 10;
+    if (style === "defend") st.resistance += 8;
+    if (style === "close") st.resistance -= 4;
+
+    st.resistance = Math.max(0, Math.min(100, st.resistance));
+
+    // Scenario-specific logic
+    if (sKey === "cost") {
+      if (/total.*monthly|monthly.*total/.test(t) && /\?/.test(coachText)) {
+        st.facts.totalMonthly = "total";
+        return pickNoRepeat([
+          "It’s the total number. I wasn’t expecting it to be that high.",
+          "The total investment is what’s throwing me off.",
+          "Yeah — the total is the part that’s hard to commit to."
+        ], st.usedReplies);
+      }
+
+      if (/\?/.test(coachText) && /what part|which part|what feels/i.test(t)) {
+        st.facts.mainConcern = "value";
+        return pickNoRepeat([
+          "I’m not sure I’ll actually get results for that price.",
+          "I’m worried I’ll spend the money and still be the same golfer.",
+          "It’s the risk… paying a lot and not improving."
+        ], st.usedReplies);
+      }
+
+      if (/close/.test(style) && st.resistance > 45) {
+        return pickNoRepeat([
+          "I’m not there yet. I need to feel confident it’s worth it.",
+          "Not yet — price is still the sticking point for me.",
+          "I’m close, but I can’t say yes with that number in my head."
+        ], st.usedReplies);
+      }
+
+      if (st.resistance <= 40 && style === "close") {
+        return pickNoRepeat([
+          "Okay… if we start with a focused plan and track progress, I can do it.",
+          "If we keep it targeted to my biggest miss, I’m in.",
+          "Alright — if there’s a clear plan and checkpoints, let’s start."
+        ], st.usedReplies);
+      }
+
+      return pickNoRepeat([
+        "I’m interested. I just need help seeing why it’s worth that much.",
+        "It’s not that I don’t want it… I’m just hesitant at that price.",
+        "I’ve spent money on my game before and it didn’t stick. That’s my worry."
+      ], st.usedReplies);
+    }
+
+    if (sKey === "time") {
+      if (/\?/.test(coachText) && /lesson|practice|schedule|time/i.test(t)) {
+        return pickNoRepeat([
+          "Mostly practice time. My week is packed.",
+          "It’s consistency — I don’t want to start and then disappear.",
+          "It’s fitting it in without feeling pressured."
+        ], st.usedReplies);
+      }
+
+      if (/close/.test(style) && st.resistance > 45) {
+        return pickNoRepeat([
+          "I’m just worried I won’t use it enough.",
+          "Maybe… but I don’t want to commit and then fail.",
+          "I’d need it to be flexible."
+        ], st.usedReplies);
+      }
+
+      if (st.resistance <= 40 && style === "close") {
+        return pickNoRepeat([
+          "If it’s flexible and efficient, I can make that work.",
+          "If we keep it simple week-to-week, I’m in.",
+          "Okay — if it saves me time, I’ll start."
+        ], st.usedReplies);
+      }
+
+      return pickNoRepeat([
+        "I don’t want to pay and then not have time to do it right.",
+        "My schedule changes a lot. That’s the problem.",
+        "I’m already busy — I just don’t want another commitment."
+      ], st.usedReplies);
+    }
+
+    if (sKey === "think") {
+      if (/\?/.test(coachText) && /what specifically|what are you thinking|what do you need/i.test(t)) {
+        return pickNoRepeat([
+          "I’m not sure it’ll work for me.",
+          "I’m worried I’ll spend money and stay the same.",
+          "I just don’t want to decide today and regret it."
+        ], st.usedReplies);
+      }
+
+      if (style === "close" && st.resistance > 45) {
+        return pickNoRepeat([
+          "Not yet — I just want to feel confident before I commit.",
+          "I’m close. I just want to think for a day.",
+          "I hear you. I just don’t decide fast like that."
+        ], st.usedReplies);
+      }
+
+      if (st.resistance <= 40 && style === "close") {
+        return pickNoRepeat([
+          "If we track progress and it’s structured, I’m comfortable starting.",
+          "Okay — if there’s a clear plan, I can do it.",
+          "Alright, let’s start if we’re measuring it."
+        ], st.usedReplies);
+      }
+
+      return pickNoRepeat([
+        "I’m not saying no — I just don’t want to rush it.",
+        "I need to talk it through in my head first.",
+        "I want to make sure I’m making a smart decision."
+      ], st.usedReplies);
+    }
+
+    if (sKey === "spouse") {
+      if (/\?/.test(coachText) && /what would they|what will they|what do you think/i.test(t)) {
+        return pickNoRepeat([
+          "Cost and how often I’d be coming in.",
+          "Whether it’s actually worth it.",
+          "How much time it’ll take."
+        ], st.usedReplies);
+      }
+
+      if (style === "close" && st.resistance > 45) {
+        return pickNoRepeat([
+          "I can’t commit without them being on board.",
+          "I want to, but I need them to be okay with it.",
+          "I just don’t make these decisions alone."
+        ], st.usedReplies);
+      }
+
+      if (st.resistance <= 40 && style === "close") {
+        return pickNoRepeat([
+          "If we summarize it clearly for them, I can move forward.",
+          "If they’re comfortable, then yes.",
+          "Okay — if they’re good with it, I’m in."
+        ], st.usedReplies);
+      }
+
+      return pickNoRepeat([
+        "We decide big purchases together.",
+        "I just want them included before I say yes.",
+        "I don’t want to commit and then have a conversation later."
+      ], st.usedReplies);
+    }
+
+    if (sKey === "past") {
+      if (/\?/.test(coachText) && /what was missing|what happened|why didn/i.test(t)) {
+        return pickNoRepeat([
+          "It felt random. No plan. No tracking.",
+          "I didn’t see progress. It was just tips.",
+          "I wasn’t sure what to do between lessons."
+        ], st.usedReplies);
+      }
+
+      if (style === "close" && st.resistance > 45) {
+        return pickNoRepeat([
+          "I’m skeptical. I don’t want to waste money again.",
+          "Maybe… but I need to know this is different.",
+          "I need proof it won’t be the same experience."
+        ], st.usedReplies);
+      }
+
+      if (st.resistance <= 40 && style === "close") {
+        return pickNoRepeat([
+          "If it’s measurable and structured, I’ll try it.",
+          "If we’re tracking progress, I’m in.",
+          "Okay — if it’s not random, let’s do it."
+        ], st.usedReplies);
+      }
+
+      return pickNoRepeat([
+        "I’ve tried coaching before — that’s why I’m cautious.",
+        "I’m not against coaching. I just don’t want random tips.",
+        "I need something structured, otherwise it won’t work for me."
+      ], st.usedReplies);
+    }
+
+    if (sKey === "compare") {
+      if (/\?/.test(coachText) && /compare|what matters|what are you comparing/i.test(t)) {
+        return pickNoRepeat([
+          "Price and results.",
+          "Convenience and whether it works.",
+          "Mostly whether I’ll actually improve."
+        ], st.usedReplies);
+      }
+
+      if (style === "close" && st.resistance > 45) {
+        return pickNoRepeat([
+          "I just don’t want to decide without comparing.",
+          "Not yet — I want to look at a couple places.",
+          "If I find something cheaper, it’s hard to ignore."
+        ], st.usedReplies);
+      }
+
+      if (st.resistance <= 40 && style === "close") {
+        return pickNoRepeat([
+          "If the process is clearly better here, I can start.",
+          "If this is the most structured option, I’m good to go.",
+          "Okay — if value is clear, I’ll start here."
+        ], st.usedReplies);
+      }
+
+      return pickNoRepeat([
+        "I’m not against you — I just want to be smart.",
+        "I want to make sure I’m choosing right.",
+        "I’ve been burned by salesy stuff before — that’s why I compare."
+      ], st.usedReplies);
+    }
+
+    return "Okay.";
+  }
+
+  // -----------------------------
+  // Coach Options (multiple choices per step)
+  // Each scenario has 3 phases of options, then repeats close options.
+  // -----------------------------
+  const OPTIONS = {
+    cost: [
+      [
+        { text:"Totally fair. Is it the total investment or the monthly commitment that feels tough?",
+          note:"Clarify the objection (don’t defend)." },
+        { text:"I hear you. What part feels least worth it to you right now?",
+          note:"Isolate the real concern." },
+        { text:"That makes sense. Before we decide, what outcome would make this feel worth it?",
+          note:"Define value in their words." }
+      ],
+      [
+        { text:"You mentioned your goal was to stop missing right. How long has that been happening?",
+          note:"Re-anchor to pain + timeline." },
+        { text:"If nothing changes, where do you think your game will be in 6 months?",
+          note:"Cost of inaction." },
+        { text:"If we can make your practice more efficient and measurable, would that reduce the risk for you?",
+          note:"Risk reversal via structure." }
+      ],
+      [
+        { text:"If we focus on fixing that one issue first and track progress, does it make sense to get started today?",
+          note:"Clean close." },
+        { text:"If you felt confident this would work, would you want to start?",
+          note:"Trial close." },
+        { text:"What would you need to see to feel comfortable starting today?",
+          note:"Move toward decision criteria." }
+      ]
+    ],
+    time: [
+      [
+        { text:"Totally fair — is it lesson time, practice time, or fitting it into your schedule?",
+          note:"Clarify which ‘time’ objection." },
+        { text:"I hear you. What does a realistic week look like for you right now?",
+          note:"Understand schedule." },
+        { text:"Makes sense. What’s your biggest concern — paying and not using it, or not being consistent?",
+          note:"Isolate fear." }
+      ],
+      [
+        { text:"If we keep it flexible week-to-week, would that make it doable?",
+          note:"Remove pressure." },
+        { text:"What if we made your current practice time more efficient so you improve faster?",
+          note:"Reframe time into efficiency." },
+        { text:"If we built a plan around your schedule instead of forcing a schedule, would that help?",
+          note:"Align to lifestyle." }
+      ],
+      [
+        { text:"If it’s flexible and efficient, does it make sense to start today?",
+          note:"Close." },
+        { text:"If we start simple and adjust as your schedule changes, are you good to begin?",
+          note:"Low-pressure close." },
+        { text:"What would have to be true for you to say yes today?",
+          note:"Decision criteria." }
+      ]
+    ],
+    think: [
+      [
+        { text:"That’s fair — what specifically do you want to be sure about?",
+          note:"Pull the real objection out." },
+        { text:"Totally reasonable. Is it about price, time, or whether it’ll work?",
+          note:"Isolate." },
+        { text:"I hear you. What’s the biggest risk you’re worried about?",
+          note:"Risk-focused." }
+      ],
+      [
+        { text:"If nothing changes, where do you think you’ll be in 6 months?",
+          note:"Cost of inaction." },
+        { text:"If we track progress each session, does that reduce the uncertainty?",
+          note:"Make it measurable." },
+        { text:"What would make you feel confident this is the right decision?",
+          note:"Define confidence." }
+      ],
+      [
+        { text:"If we can reduce the risk with tracking and a clear plan, does it make sense to start today?",
+          note:"Close." },
+        { text:"If we start with a focused first phase and reassess, are you comfortable beginning?",
+          note:"Phased close." },
+        { text:"What’s the next step you’d like to take from here?",
+          note:"Soft close." }
+      ]
+    ],
+    spouse: [
+      [
+        { text:"Of course — what do you think they’ll want to know to feel comfortable?",
+          note:"Clarify spouse concern." },
+        { text:"Totally fair. Is it mainly the money, or the time commitment they’ll care about?",
+          note:"Isolate." },
+        { text:"Makes sense. Do you want them involved because it’s a joint decision or because you’re unsure?",
+          note:"Find root." }
+      ],
+      [
+        { text:"Want me to write a simple summary: plan, schedule, investment, and what success looks like?",
+          note:"Make it easy to say yes." },
+        { text:"If we keep it flexible and you can show measurable progress, would that help the conversation?",
+          note:"Reduce friction." },
+        { text:"What would they need to hear to support you starting?",
+          note:"Decision criteria." }
+      ],
+      [
+        { text:"If we give you that summary and they’re comfortable, does it make sense to start today?",
+          note:"Close with condition." },
+        { text:"Would it help if we call them now or schedule a quick time to review it together?",
+          note:"Action step." },
+        { text:"What’s the soonest you could get their input so we don’t lose momentum?",
+          note:"Time-bound next step." }
+      ]
+    ],
+    past: [
+      [
+        { text:"That’s fair — what was missing last time?",
+          note:"Clarify what failed." },
+        { text:"I hear you. What didn’t you like about the experience?",
+          note:"Detail the pain." },
+        { text:"Totally get it. Was it the coach, the plan, or the lack of progress tracking?",
+          note:"Isolate failure point." }
+      ],
+      [
+        { text:"If we track progress and give you a clear plan between sessions, would that be different?",
+          note:"Differentiate." },
+        { text:"If the plan is measurable and structured, does that solve what was missing?",
+          note:"Fix the root cause." },
+        { text:"What would a ‘good coaching experience’ look like for you?",
+          note:"Define success." }
+      ],
+      [
+        { text:"If we build it measurable and structured, does it make sense to start today?",
+          note:"Close." },
+        { text:"If you see progress in the first phase, are you comfortable continuing?",
+          note:"Trial/phase close." },
+        { text:"What would you need to feel confident taking the next step today?",
+          note:"Decision criteria." }
+      ]
+    ],
+    compare: [
+      [
+        { text:"Totally fair. What are you comparing on — price, convenience, or results?",
+          note:"Clarify criteria." },
+        { text:"Makes sense. What would make you choose one option over another?",
+          note:"Decision rules." },
+        { text:"I hear you. Have you had a bad experience before that makes you want to compare?",
+          note:"Uncover skepticism." }
+      ],
+      [
+        { text:"If we’re the most structured and measurable option, does that matter more than being slightly cheaper?",
+          note:"Value vs price." },
+        { text:"What if cheaper doesn’t fix the root issue — is that worth it?",
+          note:"Reframe risk." },
+        { text:"If we can show you exactly how we’ll measure progress, would that help you decide?",
+          note:"Reduce uncertainty." }
+      ],
+      [
+        { text:"If the value is clear and the plan is measurable, does it make sense to start here today?",
+          note:"Close." },
+        { text:"If you felt confident we’re the best fit, would you start today or still shop?",
+          note:"Trial close." },
+        { text:"What’s one thing you need answered to feel ready to decide?",
+          note:"Decision criteria." }
+      ]
+    ]
+  };
+
+  // -----------------------------
+  // Scenario openers
+  // -----------------------------
+  const OPENERS = {
+    cost: [
+      ["coach","Based on what we measured today and your goals, I recommend a plan focused on your biggest miss."],
+      ["coach","Does it make sense to get started today?"],
+      ["golfer", rand(["Not really — it’s too expensive.","I like it, but that’s a lot.","I’m interested… it just feels like too much."])]
+    ],
+    time: [
+      ["coach","Based on what we saw today, a weekly cadence is the fastest way to build consistency."],
+      ["coach","Does it make sense to get started today?"],
+      ["golfer", rand(["I just don’t have time for this.","My schedule is crazy.","I’m worried I won’t be consistent."])]
+    ],
+    think: [
+      ["coach","This plan targets your biggest miss and we’ll track progress each session."],
+      ["coach","Does it make sense to get started today?"],
+      ["golfer", rand(["I need to think about it.","I’m not ready to decide today.","Can I sleep on it?"])]
+    ],
+    spouse: [
+      ["coach","This plan matches your goals and gives you a structured path to improve."],
+      ["coach","Does it make sense to get started today?"],
+      ["golfer", rand(["I need to talk to my spouse/partner first.","We decide stuff like this together.","I can’t decide without them."])]
+    ],
+    past: [
+      ["coach","Based on what we saw today, a structured plan can fix your main issue and build consistency."],
+      ["coach","Does it make sense to get started today?"],
+      ["golfer", rand(["I’ve tried lessons before. They didn’t work.","I’m skeptical — coaching hasn’t helped me.","I don’t want random tips again."])]
+    ],
+    compare: [
+      ["coach","Based on today, we can build a plan that targets your biggest miss and tracks progress."],
+      ["coach","Does it make sense to get started today?"],
+      ["golfer", rand(["I want to shop around first.","I’m going to compare options.","I need to look at a couple places."])]
+    ]
+  };
+
+  // -----------------------------
+  // Options UI
+  // -----------------------------
+  function renderOptions(){
+    const box = $("options");
+    box.innerHTML = "";
+
+    const sets = OPTIONS[scenarioKey];
+    const step = Math.min(st.step, sets.length - 1);
+    const opts = sets[step];
+
+    opts.forEach((o) => {
+      const btn = document.createElement("button");
+      btn.className = "opt";
+      btn.innerHTML = `${o.text}<small>${o.note}</small>`;
+      btn.addEventListener("click", () => {
+        $("coachInput").value = o.text;
+        sendCoach();
+      });
+      box.appendChild(btn);
+    });
+
+    const tip = document.createElement("div");
+    tip.className = "muted";
+    tip.style.marginTop = "10px";
+    tip.textContent = "Tip: After you click a close, pause. If they hesitate, clarify again instead of defending.";
+    box.appendChild(tip);
+  }
+
+  // -----------------------------
+  // Core flow
+  // -----------------------------
+  function start(){
+    $("chat").innerHTML = "";
+    st = newState();
+    $("turn").textContent = "0";
+    $("scenarioName").textContent = $("scenario").selectedOptions[0].textContent;
+    OPENERS[scenarioKey].forEach(([r,t]) => addMsg(r,t));
+    renderOptions();
+    $("coachInput").value = "";
+    $("coachInput").focus();
+  }
+
+  function sendCoach(){
+    const text = $("coachInput").value.trim();
+    if (!text) return;
+
+    st.lastCoachStyle = detectStyle(text);
+    st.turn++;
+    $("turn").textContent = String(st.turn);
+
+    addMsg("coach", text);
+
+    const reply = golferReply(scenarioKey, text, st);
+    setTimeout(() => addMsg("golfer", reply), 240);
+
+    // Advance options set if coach used a "good" move (clarify/empathize/close)
+    if (st.lastCoachStyle === "clarify" || st.lastCoachStyle === "empathize") st.step = Math.min(st.step + 1, 2);
+    if (st.lastCoachStyle === "close") st.step = Math.min(st.step + 1, 2);
+    renderOptions();
+
+    $("coachInput").value = "";
+    $("coachInput").focus();
+  }
+
+  // -----------------------------
+  // Events
+  // -----------------------------
+  $("scenario").addEventListener("change", (e) => {
+    scenarioKey = e.target.value;
+    start();
+  });
+
+  $("startBtn").addEventListener("click", start);
+  $("sendBtn").addEventListener("click", sendCoach);
+  $("coachInput").addEventListener("keydown", (e) => { if (e.key === "Enter") sendCoach(); });
+
+  // Boot
+  start();
+</script>
+</body>
+</html>
